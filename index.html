@@ -2,13 +2,17 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>字幕プレイヤー（クロマキー用・ガタつき防止版）</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<!-- iPhoneでホーム画面に追加した時に全画面にする設定 -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>字幕プレイヤー（スマホ・PC両対応）</title>
 <style>
   * {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
+    -webkit-tap-highlight-color: transparent; /* スマホタップ時のグレーの枠を消す */
   }
 
   html, body {
@@ -17,14 +21,15 @@
     background-color: #00FF00; /* クロマキー用グリーン */
     overflow: hidden;
     user-select: none;
-    /* ネット読み込みを廃止し、PC内の明朝体を即座に使用（ガタつきゼロ） */
-    font-family: "Noto Serif JP", "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "Hiragino Mincho Pro", "BIZ UDMincho", "MS PMincho", serif;
+    -webkit-user-select: none;
+    touch-action: manipulation; /* ダブルタップ拡大などを防止 */
+    font-family: "Noto Serif JP", "Hiragino Mincho ProN", "Hiragino Mincho Pro", "Yu Mincho", "YuMincho", "MS PMincho", serif;
   }
 
-  /* 字幕配置エリア（横動画の下部） */
+  /* 字幕配置エリア（横画面の下部） */
   #subtitle-container {
     position: fixed;
-    bottom: 7%;
+    bottom: max(7%, env(safe-area-inset-bottom) + 14px);
     left: 50%;
     transform: translateX(-50%);
     width: 90vw;
@@ -37,27 +42,27 @@
 
   #subtitle-text {
     color: #FFFFFF;
-    font-size: clamp(24px, 3.0vw, 58px);
+    font-size: clamp(20px, 3.3vw, 58px);
     font-weight: 600;
-    line-height: 1.55;
+    line-height: 1.5;
     letter-spacing: 0.05em;
     white-space: pre-wrap;
     word-break: keep-all;
     overflow-wrap: break-word;
   }
 
-  /* 操作ガイド（録画時はHキーで隠せます） */
+  /* 操作ガイド（録画時は「隠す」ボタンまたはHキーで非表示） */
   #guide {
     position: fixed;
-    top: 20px;
-    left: 20px;
-    background: rgba(0, 0, 0, 0.8);
+    top: max(16px, env(safe-area-inset-top) + 8px);
+    left: max(16px, env(safe-area-inset-left) + 8px);
+    background: rgba(0, 0, 0, 0.84);
     color: #fff;
-    font-family: sans-serif;
-    font-size: 13px;
-    line-height: 1.65;
-    padding: 12px 16px;
-    border-radius: 8px;
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 10px 14px;
+    border-radius: 10px;
     z-index: 100;
     transition: opacity 0.2s;
   }
@@ -70,8 +75,39 @@
   #counter {
     font-weight: bold;
     color: #7CFC00;
-    margin-bottom: 4px;
-    font-size: 14px;
+    margin-bottom: 6px;
+    font-size: 13px;
+  }
+
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+
+  .ctrl-btn {
+    background: #333;
+    color: #fff;
+    border: 1px solid #666;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .ctrl-btn:active {
+    background: #555;
+  }
+  .ctrl-btn.hide-btn {
+    background: #007AFF;
+    border-color: #007AFF;
+    font-weight: bold;
+  }
+
+  .hint-text {
+    margin-top: 6px;
+    color: #ccc;
+    font-size: 11px;
   }
 </style>
 </head>
@@ -79,10 +115,17 @@
 
   <div id="guide">
     <div id="counter">0 / 0（待機中）</div>
-    <div>[→] / [Space] : 次へ　|　[←] : 前へ</div>
-    <div>[↑] / [↓] : 文字サイズ調整（現在: <span id="scale-val">100</span>%）</div>
-    <div>[S] : 黒縁取り ON/OFF　|　[H] : この表示を隠す</div>
-    <div>[R] : 最初に戻る　|　[F11] : 全画面</div>
+    <div class="btn-row">
+      <button class="ctrl-btn hide-btn" id="btn-hide">メニューを隠す</button>
+      <button class="ctrl-btn" id="btn-size-up">文字＋</button>
+      <button class="ctrl-btn" id="btn-size-down">文字−</button>
+      <button class="ctrl-btn" id="btn-outline">縁取り</button>
+      <button class="ctrl-btn" id="btn-reset">最初へ</button>
+    </div>
+    <div class="hint-text">
+      画面右タップ(→): 次へ / 左タップ(←): 戻る<br>
+      隠した後、画面を<b>長押し</b>(またはHキー)で再表示
+    </div>
   </div>
 
   <div id="subtitle-container">
@@ -316,7 +359,6 @@ let scalePercent = 100;
 const textEl = document.getElementById('subtitle-text');
 const guideEl = document.getElementById('guide');
 const counterEl = document.getElementById('counter');
-const scaleValEl = document.getElementById('scale-val');
 
 function createOutlineShadow(thicknessEm) {
   const shadows = [];
@@ -342,17 +384,16 @@ const outlineStyle = createOutlineShadow(0.065);
 
 function updateStyle() {
   textEl.style.textShadow = hasOutline ? outlineStyle : 'none';
-  const baseVw = 3.0 * (scalePercent / 100);
-  const minPx = 24 * (scalePercent / 100);
+  const baseVw = 3.3 * (scalePercent / 100);
+  const minPx = 20 * (scalePercent / 100);
   const maxPx = 58 * (scalePercent / 100);
   textEl.style.fontSize = `clamp(${minPx}px, ${baseVw}vw, ${maxPx}px)`;
-  scaleValEl.textContent = scalePercent;
 }
 
 function render() {
   if (currentIndex < 0) {
     textEl.textContent = "";
-    counterEl.textContent = `0 / ${sentences.length}（待機中：→で開始）`;
+    counterEl.textContent = `0 / ${sentences.length}（待機中：右タップか→で開始）`;
   } else if (currentIndex >= sentences.length) {
     textEl.textContent = "";
     counterEl.textContent = `${sentences.length} / ${sentences.length}（終了）`;
@@ -362,31 +403,90 @@ function render() {
   }
 }
 
+function nextSentence() {
+  if (currentIndex < sentences.length) {
+    currentIndex++;
+    render();
+  }
+}
+
+function prevSentence() {
+  if (currentIndex > -1) {
+    currentIndex--;
+    render();
+  }
+}
+
+// ガイド内のボタン操作（背後のタップイベントを止める）
+guideEl.addEventListener('click', (e) => e.stopPropagation());
+guideEl.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+
+document.getElementById('btn-hide').addEventListener('click', () => {
+  guideEl.classList.add('hidden');
+});
+document.getElementById('btn-size-up').addEventListener('click', () => {
+  if (scalePercent < 160) { scalePercent += 10; updateStyle(); }
+});
+document.getElementById('btn-size-down').addEventListener('click', () => {
+  if (scalePercent > 60) { scalePercent -= 10; updateStyle(); }
+});
+document.getElementById('btn-outline').addEventListener('click', () => {
+  hasOutline = !hasOutline; updateStyle();
+});
+document.getElementById('btn-reset').addEventListener('click', () => {
+  currentIndex = -1; render();
+});
+
+// 長押しでガイド再表示（スマホ用）
+let pressTimer = null;
+let longPressed = false;
+
+document.body.addEventListener('touchstart', (e) => {
+  if (e.target.closest('#guide')) return;
+  longPressed = false;
+  pressTimer = setTimeout(() => {
+    longPressed = true;
+    guideEl.classList.toggle('hidden');
+  }, 600);
+}, { passive: true });
+
+document.body.addEventListener('touchend', () => {
+  if (pressTimer) clearTimeout(pressTimer);
+});
+
+document.body.addEventListener('touchmove', () => {
+  if (pressTimer) clearTimeout(pressTimer);
+});
+
+// 画面タップで次へ / 前へ
+document.body.addEventListener('click', (e) => {
+  if (longPressed) {
+    longPressed = false;
+    return;
+  }
+  const x = e.clientX;
+  const width = window.innerWidth;
+  if (x < width * 0.3) {
+    prevSentence();
+  } else {
+    nextSentence();
+  }
+});
+
+// PCキーボード操作もそのまま対応
 document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'Enter') {
     e.preventDefault();
-    if (currentIndex < sentences.length) {
-      currentIndex++;
-      render();
-    }
+    nextSentence();
   } else if (e.key === 'ArrowLeft') {
     e.preventDefault();
-    if (currentIndex > -1) {
-      currentIndex--;
-      render();
-    }
+    prevSentence();
   } else if (e.key === 'ArrowUp') {
     e.preventDefault();
-    if (scalePercent < 160) {
-      scalePercent += 10;
-      updateStyle();
-    }
+    if (scalePercent < 160) { scalePercent += 10; updateStyle(); }
   } else if (e.key === 'ArrowDown') {
     e.preventDefault();
-    if (scalePercent > 60) {
-      scalePercent -= 10;
-      updateStyle();
-    }
+    if (scalePercent > 60) { scalePercent -= 10; updateStyle(); }
   } else if (e.key === 'r' || e.key === 'R') {
     currentIndex = -1;
     render();
